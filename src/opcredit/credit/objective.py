@@ -89,8 +89,10 @@ def opcredit_loss(
     if not bool(torch.isfinite(ratio[mask]).all()):
         raise FloatingPointError("Policy ratios overflowed; check rollout log probabilities.")
 
+    tokens_per_trajectory = mask.sum(dim=1)
+
     def mean(value: torch.Tensor) -> torch.Tensor:
-        return (torch.where(mask, value, 0.0).sum(dim=1) / mask.sum(dim=1)).mean()
+        return (torch.where(mask, value, 0.0).sum(dim=1) / tokens_per_trajectory).mean()
 
     outcome = -mean(dual_clipped_surrogate(ratio, outcome_credit, config))
     transition = -mean(transition_credit * current)

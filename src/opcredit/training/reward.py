@@ -1,6 +1,10 @@
 import math
 import re
 import string
+from collections.abc import Iterable
+
+_PUNCTUATION = str.maketrans("", "", string.punctuation)
+_ARTICLES = re.compile(r"\b(a|an|the)\b")
 
 
 def terminal_task_reward(hit_at_one: float, f1: float) -> float:
@@ -10,13 +14,17 @@ def terminal_task_reward(hit_at_one: float, f1: float) -> float:
 
 
 def normalized_answer(value: str) -> str:
-    value = value.lower().translate(str.maketrans("", "", string.punctuation))
-    return " ".join(re.sub(r"\b(a|an|the)\b", " ", value).split())
+    value = value.lower().translate(_PUNCTUATION)
+    return " ".join(_ARTICLES.sub(" ", value).split())
+
+
+def normalized_answers(names: Iterable[str]) -> set[str]:
+    return {normalized_answer(name) for name in names} - {""}
 
 
 def task_reward(predicted: list[str], references: tuple[str, ...]) -> float:
-    prediction = {normalized_answer(name) for name in predicted} - {""}
-    gold = {normalized_answer(name) for name in references} - {""}
+    prediction = normalized_answers(predicted)
+    gold = normalized_answers(references)
     if not gold:
         raise ValueError("Training questions must have nonempty reference answers.")
     matches = len(prediction & gold)

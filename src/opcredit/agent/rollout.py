@@ -11,7 +11,11 @@ from verl.experimental.agent_loop.agent_loop import (
     AgentLoopOutput,
 )
 
-from opcredit.agent.environment import EnvironmentConfig, InvalidOperation, NavigationEnvironment
+from opcredit.agent.environment import (
+    EnvironmentConfig,
+    InvalidOperation,
+    NavigationEnvironment,
+)
 from opcredit.agent.kg import FreebaseGraph, SemanticRanker
 from opcredit.agent.modeling import ChatBuffer
 from opcredit.credit.ftc import AnswerNeighborhood

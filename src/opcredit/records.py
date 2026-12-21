@@ -108,14 +108,17 @@ class Decision:
             frontier = tuple(self.frontier_after)
             if any(e is not None and (not isinstance(e, str) or not e) for e in frontier):
                 raise ValueError("A frontier entity must be a nonempty identifier or None.")
-            if self.operation.phase is Phase.ENTITY and len(frontier) != 1:
-                raise ValueError("Entity selection must return a singleton frontier.")
-            if self.operation.phase is Phase.ENTITY and frontier[0] is not None:
-                if frontier[0] != self.operation.arguments[0]:
+            if self.operation.phase is Phase.ENTITY:
+                if len(frontier) != 1:
+                    raise ValueError("Entity selection must return a singleton frontier.")
+                if frontier[0] is not None and frontier[0] != self.operation.arguments[0]:
                     raise ValueError("The entity frontier must contain the selected entity.")
-            if self.operation.phase is Phase.ANSWER and all(e is not None for e in frontier):
-                if set(frontier) != set(self.operation.arguments):
-                    raise ValueError("The answer frontier must contain the predicted answer set.")
+            if (
+                self.operation.phase is Phase.ANSWER
+                and None not in frontier
+                and set(frontier) != set(self.operation.arguments)
+            ):
+                raise ValueError("The answer frontier must contain the predicted answer set.")
             object.__setattr__(self, "frontier_after", frontier)
 
     @property

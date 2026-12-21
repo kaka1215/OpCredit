@@ -8,6 +8,7 @@ from opcredit.agent.kg import FreebaseGraph
 from opcredit.agent.modeling import configured_arguments
 from opcredit.agent.prompts import SYSTEM_PROMPT, initial_observation
 from opcredit.data.prepare import Question, read_records
+from opcredit.training.reward import normalized_answers
 
 
 def prepare_parquet(source, target, endpoint, query_timeout):
@@ -18,8 +19,11 @@ def prepare_parquet(source, target, endpoint, query_timeout):
     rows = []
     for index, item in enumerate(read_records(source)):
         question = Question.from_dict(item)
-        if not question.answer_names or not question.topic_entity:
-            raise ValueError("Prepared RL questions require a topic and reference answers.")
+        if not normalized_answers(question.answer_names):
+            raise ValueError(f"{question.question_id}: no reference answers survive normalization.")
+        topic_name = graph.name(question.topic_entity) if question.topic_entity else ""
+        if not topic_name:
+            raise ValueError(f"{question.question_id}: the topic entity has no KG display name.")
         rows.append(
             {
                 "data_source": question.dataset,
@@ -28,13 +32,11 @@ def prepare_parquet(source, target, endpoint, query_timeout):
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {
                         "role": "user",
-                        "content": initial_observation(
-                            question.question, graph.name(question.topic_entity)
-                        ),
+                        "content": initial_observation(question.question, topic_name),
                     },
                 ],
                 "reward_model": {"style": "rule", "ground_truth": list(question.answer_names)},
-                "extra_info": {"index": index, "question_record": item},
+                "extra_info": {"index": index, "question_record": question.rl_record()},
             }
         )
     if not rows:
@@ -251,6 +253,7 @@ def main():
     from omegaconf import OmegaConf
     from verl.experimental.reward_loop import migrate_legacy_reward_impl
     from verl.trainer.main_ppo import run_ppo
+
     from opcredit.training.runner import OpCreditTaskRunner
 
     config = migrate_legacy_reward_impl(config)

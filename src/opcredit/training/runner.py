@@ -10,6 +10,7 @@ from opcredit.training.advantages import install_advantage_hook
 class OpCreditWorker(AsyncActorRolloutRefWorker):
     def __init__(self, *args, **kwargs):
         import verl.workers.actor
+
         from opcredit.training.actor import OpCreditActor
 
         verl.workers.actor.DataParallelPPOActor = OpCreditActor

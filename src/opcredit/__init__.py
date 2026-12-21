@@ -9,7 +9,6 @@ from opcredit.credit.boc import (
 )
 from opcredit.credit.ftc import AnswerNeighborhood, KnowledgeGraph
 from opcredit.credit.objective import LossTerms, ObjectiveConfig, opcredit_loss
-from opcredit.training.reward import terminal_task_reward
 from opcredit.records import (
     Context,
     Decision,
@@ -20,6 +19,7 @@ from opcredit.records import (
     Phase,
     Rollout,
 )
+from opcredit.training.reward import terminal_task_reward
 
 __all__ = [
     "AnswerNeighborhood",

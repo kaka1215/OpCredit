@@ -7,10 +7,7 @@ def assign_credits(data, settings):
     records = data.non_tensor_batch["opcredit_record"]
     neighborhoods = data.non_tensor_batch["opcredit_neighborhood"]
     group_ids = data.non_tensor_batch["uid"]
-    rollouts = [
-        replace(record, question_id=str(uid))
-        for record, uid in zip(records, group_ids, strict=True)
-    ]
+    rollouts = []
     group_questions = {}
     group_answers = {}
     for uid, record, neighborhood in zip(group_ids, records, neighborhoods, strict=True):
@@ -22,6 +19,7 @@ def assign_credits(data, settings):
             gold = group_answers.setdefault(group, neighborhood.gold_entities)
             if neighborhood.gold_entities != gold:
                 raise ValueError("Same-question rollouts must share their gold answer entities.")
+        rollouts.append(replace(record, question_id=group))
     credits = build_token_credits(
         rollouts,
         data.batch["response_mask"],

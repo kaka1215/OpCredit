@@ -43,9 +43,12 @@ def build_token_credits(
         raise ValueError("The number of rollouts must match the response batch.")
     if use_ftc and neighborhoods is None:
         raise ValueError("Provide training-time neighborhoods when FTC is enabled.")
-    if neighborhoods is not None and not isinstance(neighborhoods, Mapping):
-        if not isinstance(neighborhoods, Sequence) or len(neighborhoods) != len(rollouts):
-            raise ValueError("Per-rollout neighborhoods must match the rollout batch.")
+    if (
+        neighborhoods is not None
+        and not isinstance(neighborhoods, Mapping)
+        and (not isinstance(neighborhoods, Sequence) or len(neighborhoods) != len(rollouts))
+    ):
+        raise ValueError("Per-rollout neighborhoods must match the rollout batch.")
     if use_boc:
         estimates = branch_outcome_credit(rollouts, epsilon)
         outcome_values = tuple(tuple(value.credit for value in row) for row in estimates)

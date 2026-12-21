@@ -12,6 +12,8 @@ from torch.utils.data import Dataset
 from opcredit.agent.modeling import configured_arguments, load_model, load_tokenizer
 from opcredit.data.prepare import read_records
 
+logger = logging.getLogger(__name__)
+
 
 def encode_conversation(messages: list[dict], tokenizer, max_length: int):
     ids = list(
@@ -56,7 +58,7 @@ class TrajectoryDataset(Dataset):
                 skipped += 1
             else:
                 self.samples.append(sample)
-        logging.info(
+        logger.info(
             "Encoded %d trajectories; excluded %d over-length traces.",
             len(self.samples),
             skipped,
@@ -145,9 +147,9 @@ def main():
 
     set_seed(args.seed)
     tokenizer = load_tokenizer(args.model)
+    dataset = TrajectoryDataset(args.data, tokenizer, args.max_length)
     model = load_model(args.model, args.precision, args.attention)
     model.config.use_cache = False
-    dataset = TrajectoryDataset(args.data, tokenizer, args.max_length)
     training_args = TrainingArguments(
         output_dir=args.output,
         num_train_epochs=args.epochs,

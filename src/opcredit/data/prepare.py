@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import Counter, deque
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from opcredit.agent.environment import (
@@ -20,13 +20,25 @@ from opcredit.agent.prompts import (
     relation_text,
 )
 from opcredit.records import Direction
+from opcredit.training.reward import normalized_answers
 
 
 def read_records(path: str | Path) -> list[dict]:
     path = Path(path)
     with path.open(encoding="utf-8") as stream:
         if path.suffix == ".jsonl":
-            return [json.loads(line) for line in stream if line.strip()]
+            rows = []
+            for number, line in enumerate(stream, 1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"{path}:{number}: {error.msg}") from error
+                if not isinstance(row, dict):
+                    raise TypeError(f"{path}:{number}: expected a JSON object.")
+                rows.append(row)
+            return rows
         data = json.load(stream)
     if isinstance(data, dict):
         data = data.get("results", data.get("Questions", data))
@@ -35,17 +47,26 @@ def read_records(path: str | Path) -> list[dict]:
     return data
 
 
-def record_keys(row: dict, dataset: str) -> set[str]:
+def question_fields(row: dict) -> tuple[str, str]:
     identifier = row.get("question_id", row.get("QuestionId", row.get("ID", row.get("qid", ""))))
     question = row.get("question", row.get("ProcessedQuestion", row.get("RawQuestion", "")))
-    keys = {f"id:{dataset}:{identifier}"} if identifier != "" else set()
+    identifier = "" if identifier is None else str(identifier).strip()
+    if not isinstance(question, str) or not question.strip():
+        question = ""
+    return identifier, question
+
+
+def record_keys(row: dict, dataset: str) -> set[str]:
+    identifier, question = question_fields(row)
+    keys = {f"id:{dataset}:{identifier}"} if identifier else set()
     if question:
         keys.add("question:" + normalize_name(question))
     source = row.get("webqsp_ID", row.get("webqsp_id", row.get("source_question_id")))
     if dataset == "webqsp":
         source = identifier
-    if source is not None and source != "":
-        keys.add("source:webqsp:" + str(source))
+    source = "" if source is None else str(source).strip()
+    if source:
+        keys.add("source:webqsp:" + source)
     return keys
 
 
@@ -82,6 +103,17 @@ class Question:
     answer_names: tuple[str, ...]
     paths: tuple[tuple[str, ...], ...] = ()
 
+    def rl_record(self) -> dict:
+        """Keep the reward targets and omit all reference paths."""
+        return {
+            "question_id": self.question_id,
+            "dataset": self.dataset,
+            "question": self.question,
+            "topic_entity": self.topic_entity,
+            "answer_entities": list(self.answer_entities),
+            "answer_names": list(self.answer_names),
+        }
+
     @classmethod
     def from_dict(cls, row: dict) -> Question:
         return cls(
@@ -96,8 +128,9 @@ class Question:
 
 
 def normalize_record(row: dict, dataset: str, graph, max_hops: int) -> Question | None:
-    identifier = row.get("question_id", row.get("QuestionId", row.get("ID", row.get("qid", ""))))
-    question = row.get("question", row.get("ProcessedQuestion", row.get("RawQuestion", "")))
+    identifier, question = question_fields(row)
+    if not identifier or not question:
+        return None
     topic = row.get("topic_entity", "")
     answers = list(row.get("answer_entities", []))
     names = list(row.get("answer_names", []))
@@ -155,7 +188,7 @@ def normalize_record(row: dict, dataset: str, graph, max_hops: int) -> Question 
                 break
         if not paths and gold:
             paths.append(gold)
-    if not question or not topic or identifier == "" or not graph.name(topic):
+    if not topic or not graph.name(topic):
         return None
     answers = list(dict.fromkeys(answers))
     names = [graph.name(entity) or supplied_names.get(entity, "") for entity in answers]
@@ -311,7 +344,7 @@ def prepare(
     output.mkdir(parents=True, exist_ok=True)
     if any((output / name).exists() for name in ("sft.jsonl", "rl.jsonl", "preparation.json")):
         raise FileExistsError("Use a new output directory to avoid overwriting prepared data.")
-    counts = Counter()
+    counts = Counter(rl_questions=0, sft_trajectories=0)
     seen = set()
     with (
         (output / "sft.jsonl").open("w", encoding="utf-8") as sft,
@@ -333,10 +366,13 @@ def prepare(
                     counts["incomplete_question"] += 1
                     continue
                 seen.update(identity)
-                rl_row = asdict(question)
-                rl_row.pop("paths")
-                rl.write(json.dumps(rl_row, ensure_ascii=False) + "\n")
-                counts["rl_questions"] += 1
+                if normalized_answers(question.answer_names):
+                    rl.write(json.dumps(question.rl_record(), ensure_ascii=False) + "\n")
+                    counts["rl_questions"] += 1
+                else:
+                    counts["empty_normalized_answers"] += 1
+                if not question.paths:
+                    counts["questions_without_path"] += 1
                 for path_relations in question.paths:
                     trajectory = build_trajectory(
                         question,

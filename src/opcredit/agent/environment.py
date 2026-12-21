@@ -86,10 +86,11 @@ class NavigationEnvironment:
     def resolve(self, name: str) -> str | None:
         if name in self.entities:
             return name
+        normalized = normalize_name(name)
         matches = [
             key
             for key, label in self.entities.items()
-            if normalize_name(label) == normalize_name(name)
+            if normalize_name(label) == normalized
         ]
         return matches[0] if len(matches) == 1 else None
 
