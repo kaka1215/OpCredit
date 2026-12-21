@@ -119,9 +119,14 @@ The preparation script produces three files.
 | `preparation.json` | Counts of retained questions, generated trajectories, exclusions, duplicates and grounding failures. |
 
 A question can supply an RL record even if no reference path can be grounded for SFT.
-Check `questions_without_path` and `ungrounded_or_unavailable_path` if the SFT count
-is low. The loader counts questions with no usable answer after reward normalization
-under `empty_normalized_answers` and omits them from RL.
+The loader skips an SFT path if an entity name in an exploration step cannot be
+resolved to the intended entity in the current observation. Check
+`unresolvable_entity_paths`, `questions_without_path` and `ungrounded_or_unavailable_path`
+if the SFT count is low. Questions with no usable answer after normalization are
+omitted from RL and counted under `empty_normalized_answers`.
+
+If either training file is empty, preparation exits with an error. The output
+files and `preparation.json` remain available for inspection.
 
 <details>
 <summary>View the SFT conversation for River Lights</summary>

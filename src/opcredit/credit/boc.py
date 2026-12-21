@@ -4,7 +4,7 @@ import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from statistics import fmean, stdev
+from statistics import mean, stdev
 
 from opcredit.records import Context, Operation, Rollout
 
@@ -29,9 +29,9 @@ def _group_rollouts(rollouts: Sequence[Rollout]) -> dict[str, list[int]]:
     return dict(groups)
 
 
-def _reward_scale(rollouts: Sequence[Rollout], indices: list[int]) -> float:
+def _reward_stats(rollouts: Sequence[Rollout], indices: list[int]) -> tuple[float, float]:
     rewards = [rollouts[i].terminal_reward for i in indices]
-    return stdev(rewards) if len(rewards) > 1 else 0.0
+    return mean(rewards), stdev(rewards) if len(rewards) > 1 else 0.0
 
 
 def _check_epsilon(epsilon: float) -> None:
@@ -50,8 +50,7 @@ def branch_outcome_credit(
     for indices in groups.values():
         contexts: dict[tuple[str, Context], set[int]] = defaultdict(set)
         branches: dict[tuple[str, Context, Operation], set[int]] = defaultdict(set)
-        mean = fmean(rollouts[i].terminal_reward for i in indices)
-        scale = _reward_scale(rollouts, indices)
+        group_mean, scale = _reward_stats(rollouts, indices)
         for i in indices:
             for decision in rollouts[i].decisions:
                 key = (decision.state.active_entity, decision.context)
@@ -59,12 +58,12 @@ def branch_outcome_credit(
                 branches[(*key, decision.operation)].add(i)
 
         values = {
-            key: fmean(rollouts[i].terminal_reward for i in sorted(support))
+            key: mean(rollouts[i].terminal_reward for i in support)
             for key, support in contexts.items()
         }
         estimates: dict[tuple[str, Context, Operation], tuple[float, float]] = {}
         for key, support in branches.items():
-            q_value = fmean(rollouts[i].terminal_reward for i in sorted(support))
+            q_value = mean(rollouts[i].terminal_reward for i in support)
             v_value = values[key[:2]]
             estimates[key] = (q_value, v_value)
         for i in indices:
@@ -72,8 +71,10 @@ def branch_outcome_credit(
             for decision in rollouts[i].decisions:
                 key = (decision.state.active_entity, decision.context, decision.operation)
                 q_value, v_value = estimates[key]
-                contrast = q_value - v_value
-                numerator = contrast if contrast != 0.0 else rollouts[i].terminal_reward - mean
+                numerator = q_value - v_value
+                # Allow only roundoff in the means, independently of the normalization epsilon.
+                if abs(numerator) <= 2 * max(math.ulp(q_value), math.ulp(v_value)):
+                    numerator = rollouts[i].terminal_reward - group_mean
                 assigned.append(
                     OutcomeEstimate(q_value, v_value, scale, numerator / (scale + epsilon))
                 )
@@ -86,8 +87,7 @@ def trajectory_credit(rollouts: Sequence[Rollout], epsilon: float) -> tuple[floa
     _check_epsilon(epsilon)
     output = [0.0] * len(rollouts)
     for indices in _group_rollouts(rollouts).values():
-        mean = fmean(rollouts[i].terminal_reward for i in indices)
-        scale = _reward_scale(rollouts, indices)
+        group_mean, scale = _reward_stats(rollouts, indices)
         for i in indices:
-            output[i] = (rollouts[i].terminal_reward - mean) / (scale + epsilon)
+            output[i] = (rollouts[i].terminal_reward - group_mean) / (scale + epsilon)
     return tuple(output)

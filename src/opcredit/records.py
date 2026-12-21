@@ -54,10 +54,13 @@ class NavigationState:
 class Operation:
     phase: Phase
     arguments: tuple[str, ...]
+    valid: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.phase, Phase):
             raise TypeError("Use a Phase value for the operation phase.")
+        if not isinstance(self.valid, bool):
+            raise TypeError("Operation validity must be a boolean.")
         if isinstance(self.arguments, str):
             raise TypeError("Pass operation arguments as a tuple.")
         arguments = tuple(self.arguments)
@@ -72,6 +75,10 @@ class Operation:
         else:
             arguments = tuple(sorted(set(arguments)))
         object.__setattr__(self, "arguments", arguments)
+
+    @property
+    def is_terminal(self) -> bool:
+        return self.valid and self.phase is Phase.ANSWER
 
     @classmethod
     def entity(cls, entity: str, direction: Direction) -> Operation:
@@ -103,6 +110,8 @@ class Decision:
         if not 0 <= self.token_start < self.token_end:
             raise ValueError("Each decision must have a nonempty token span.")
         if self.frontier_after is not None:
+            if not self.operation.valid:
+                raise ValueError("Invalid operations cannot produce a frontier.")
             if isinstance(self.frontier_after, str):
                 raise TypeError("Pass a frontier as a collection of entity identifiers.")
             frontier = tuple(self.frontier_after)
@@ -152,7 +161,7 @@ class Rollout:
         for index, decision in enumerate(decisions):
             if decision.token_start != cursor:
                 raise ValueError("Decision spans must partition the generated tokens.")
-            if decision.operation.phase is Phase.ANSWER and index != len(decisions) - 1:
+            if decision.operation.is_terminal and index != len(decisions) - 1:
                 raise ValueError("Answer emission must be the last decision.")
             cursor = decision.token_end
         if cursor != self.num_generated_tokens:
@@ -174,7 +183,7 @@ class DecisionRecorder:
         num_generated_tokens: int,
         frontier_after: Frontier,
     ) -> Decision:
-        if self._decisions and self._decisions[-1].operation.phase is Phase.ANSWER:
+        if self._decisions and self._decisions[-1].operation.is_terminal:
             raise ValueError("Cannot record a decision after answer emission.")
         if type(num_generated_tokens) is not int or num_generated_tokens < 1:
             raise ValueError("Record the full nonempty generated decision span.")

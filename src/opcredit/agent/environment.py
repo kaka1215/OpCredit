@@ -11,7 +11,7 @@ from opcredit.agent.prompts import (
     operation_text,
     relation_observation,
 )
-from opcredit.records import Direction, Frontier, NavigationState, Operation
+from opcredit.records import Direction, Frontier, NavigationState, Operation, Phase
 
 
 def normalize_name(name: str) -> str:
@@ -196,7 +196,10 @@ class NavigationEnvironment:
         return Operation.relation(content), frontier, observation
 
     def invalid_operation(self, text: str) -> Operation:
-        key = "unresolved:" + operation_text(text)
+        content = operation_text(text)
+        key = "unresolved:" + content
+        if self.mode == "answer" or content.startswith("<answer>"):
+            return Operation(Phase.ANSWER, (key,), valid=False)
         if self.mode == "relation":
-            return Operation.relation(key)
-        return Operation.entity(key, self.direction)
+            return Operation(Phase.RELATION, (key,), valid=False)
+        return Operation(Phase.ENTITY, (key, self.direction.value), valid=False)

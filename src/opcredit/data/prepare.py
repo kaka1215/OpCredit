@@ -257,12 +257,18 @@ def build_trajectory(
     ranker,
     environment_config: EnvironmentConfig,
     grounding_neighbor_limit: int,
+    *,
+    skip_counts: Counter[str] | None = None,
 ) -> dict | None:
+    def skip(reason: str = "ungrounded_or_unavailable_path") -> None:
+        if skip_counts is not None:
+            skip_counts[reason] += 1
+
     steps = ground_path(
         graph, question.topic_entity, relations, question.answer_entities, grounding_neighbor_limit
     )
     if not steps:
-        return None
+        return skip()
     env = NavigationEnvironment(
         graph, ranker, question.question, question.topic_entity, environment_config
     )
@@ -273,8 +279,11 @@ def build_trajectory(
     index = 0
     while index < len(steps):
         entity, relation, direction, child = steps[index]
-        if not graph.name(entity):
-            return None
+        name = graph.name(entity)
+        if not name:
+            return skip()
+        if env.resolve(name) != entity:
+            return skip("unresolvable_entity_paths")
         next_index = index + 1
         if not graph.name(child) and next_index < len(steps):
             child = steps[next_index][3]
@@ -286,19 +295,19 @@ def build_trajectory(
                 [
                     {
                         "role": "assistant",
-                        "content": explore_text(graph.name(entity), direction.value),
+                        "content": explore_text(name, direction.value),
                     },
                     {"role": "user", "content": observation},
                 ]
             )
             observation, _ = env.follow(relation, required_entities=(child,))
         except ValueError:
-            return None
+            return skip()
         messages.extend(
             [
                 {
                     "role": "assistant",
-                    "content": relation_text(graph.name(entity), relation),
+                    "content": relation_text(name, relation),
                 },
                 {"role": "user", "content": observation},
             ]
@@ -306,7 +315,7 @@ def build_trajectory(
         if final:
             selected = sorted(set(env.entities) & set(question.answer_entities))
             if not selected:
-                return None
+                return skip()
             messages.append(
                 {
                     "role": "assistant",
@@ -381,13 +390,21 @@ def prepare(
                         ranker,
                         environment_config,
                         grounding_neighbor_limit,
+                        skip_counts=counts,
                     )
                     if trajectory is None:
-                        counts["ungrounded_or_unavailable_path"] += 1
                         continue
                     sft.write(json.dumps(trajectory, ensure_ascii=False) + "\n")
                     counts["sft_trajectories"] += 1
-    (output / "preparation.json").write_text(json.dumps(dict(counts), indent=2) + "\n")
+    report = output / "preparation.json"
+    report.write_text(json.dumps(dict(counts), indent=2) + "\n", encoding="utf-8")
+    errors = []
+    if not counts["sft_trajectories"]:
+        errors.append("No SFT trajectories. Check reference paths and graph grounding.")
+    if not counts["rl_questions"]:
+        errors.append("No RL questions. Check question exclusions and normalized answers.")
+    if errors:
+        raise ValueError(f"{' '.join(errors)} See {report} for counts.")
     return dict(counts)
 
 
